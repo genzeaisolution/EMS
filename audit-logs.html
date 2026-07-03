@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audit Logs — GenZe CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<script src="assets/js/bridge.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  const session = initShell("audit", "Audit Logs", "Full trail of every action taken across the system — always on, never editable.");
+</script>
+
+<script>
+let filters = { search: "", module: "all" };
+
+document.getElementById("page-content").innerHTML = `
+  <div class="card">
+    <div class="card-head" style="flex-wrap:wrap;gap:14px">
+      <div><h3>System Activity</h3><div class="desc" id="log-count">Loading…</div></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <select id="module-filter" style="min-width:170px">
+          <option value="all">All Modules</option>
+          <option>Auth</option><option>Customers</option><option>Employees</option>
+          <option>Roles</option><option>Departments</option><option>Reports</option><option>System</option>
+        </select>
+        <div class="search-box" style="min-width:230px">${Icons.search}<input type="text" id="log-search" placeholder="Search logs..."></div>
+        ${GenZeBridge.hasPermission("reports.export") ? `<button class="btn btn-outline" id="export-logs">${Icons.download} Export CSV</button>` : ""}
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>User</th><th>Action</th><th>Module</th><th>Details</th><th>Timestamp</th></tr></thead>
+        <tbody id="log-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+`;
+
+const actionColors = { LOGIN: "success", LOGOUT: "muted", CREATE: "info", UPDATE: "warning", DELETE: "danger", PASSWORD_CHANGE: "gold", GENERATE: "primary", SYSTEM_INIT: "muted" };
+
+async function loadLogs() {
+  const logs = await GenZeBridge.getAuditLogs(filters);
+  document.getElementById("log-count").textContent = logs.length + " recorded events";
+  document.getElementById("log-tbody").innerHTML = logs.map(l => `
+    <tr>
+      <td class="td-flex"><div class="row-avatar" style="width:28px;height:28px;font-size:10.5px">${initials(l.userName)}</div><span class="cell-main">${l.userName}</span></td>
+      <td><span class="badge ${actionColors[l.action] || "muted"}">${l.action.replace(/_/g, " ")}</span></td>
+      <td>${l.module}</td>
+      <td class="cell-sub" style="max-width:340px">${l.details}</td>
+      <td class="cell-sub mono">${formatDateTime(l.timestamp)}</td>
+    </tr>`).join("") || `<tr><td colspan="5"><div class="empty-state">${Icons.inbox}<div class="t">No activity found</div></div></td></tr>`;
+}
+
+document.getElementById("module-filter").addEventListener("change", e => { filters.module = e.target.value; loadLogs(); });
+document.getElementById("log-search").addEventListener("input", e => { filters.search = e.target.value; loadLogs(); });
+document.addEventListener("click", async (e) => {
+  if (e.target.closest("#export-logs")) {
+    const logs = await GenZeBridge.getAuditLogs(filters);
+    const rows = logs.map(l => ({ User: l.userName, Action: l.action, Module: l.module, Details: l.details, Timestamp: new Date(l.timestamp).toLocaleString() }));
+    if (!rows.length) { toast("No logs to export.", "error"); return; }
+    GenZeBridge.exportRowsToCSV(rows, "Audit_Logs");
+    toast("Audit logs exported successfully.");
+  }
+});
+
+loadLogs();
+</script>
+</body>
+</html>

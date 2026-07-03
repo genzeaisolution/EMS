@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Employees — GenZe CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<script src="assets/js/bridge.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  const session = initShell("employees", "Employees", "Create staff accounts and control what each person can access.");
+  if (!session.isSuperAdmin && !GenZeBridge.hasPermission("employees.view")) {
+    document.getElementById("page-content").innerHTML = `<div class="empty-state">${Icons.lock}<div class="t">Access restricted</div>You don't have permission to view this page.</div>`;
+  }
+</script>
+
+<script>
+let allUsers = [], allRoles = [], allDepts = [];
+let editingUserId = null;
+let pwTargetId = null;
+
+document.getElementById("page-content").innerHTML = `
+  <div class="card">
+    <div class="card-head" style="flex-wrap:wrap;gap:14px">
+      <div><h3>Team Members</h3><div class="desc" id="emp-count">Loading…</div></div>
+      <div style="display:flex;gap:10px">
+        ${GenZeBridge.hasPermission("employees.create") ? `<button class="btn btn-primary" onclick="openAddModal()">${Icons.plus} Add Employee</button>` : ""}
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Employee</th><th>Role</th><th>Department</th><th>Status</th><th>Last Login</th><th>Actions</th></tr></thead>
+        <tbody id="emp-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Add/Edit modal -->
+  <div class="modal-overlay" id="emp-modal">
+    <div class="modal">
+      <div class="modal-head"><h3 id="emp-modal-title">Add Employee</h3><div class="modal-close" onclick="closeModal('emp-modal')">${Icons.x}</div></div>
+      <form id="emp-form">
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <div class="form-row"><label>Full Name <span class="required-star">*</span></label><input type="text" id="e-name" required></div>
+            <div class="form-row"><label>Job Title</label><input type="text" id="e-title" placeholder="e.g. Senior Stylist"></div>
+            <div class="form-row"><label>Email <span class="required-star">*</span></label><input type="email" id="e-email" required></div>
+            <div class="form-row"><label>Phone</label><input type="tel" id="e-phone"></div>
+            <div class="form-row"><label>Role <span class="required-star">*</span></label><select id="e-role" required></select></div>
+            <div class="form-row"><label>Department <span class="required-star">*</span></label><select id="e-dept" required></select></div>
+            <div class="form-row"><label>Status</label><select id="e-status"><option>Active</option><option>Inactive</option></select></div>
+            <div class="form-row" id="pw-row"><label>Temporary Password <span class="required-star">*</span></label><input type="text" id="e-password" placeholder="e.g. Welcome123"></div>
+          </div>
+          <div class="hint" style="margin-top:-6px">The employee can change this password anytime from Settings.</div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" onclick="closeModal('emp-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Employee</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Change password modal -->
+  <div class="modal-overlay" id="pw-modal">
+    <div class="modal" style="max-width:420px">
+      <div class="modal-head"><h3>Change Password</h3><div class="modal-close" onclick="closeModal('pw-modal')">${Icons.x}</div></div>
+      <form id="pw-form">
+        <div class="modal-body">
+          <div class="form-row"><label>New Password <span class="required-star">*</span></label><input type="text" id="pw-new" required placeholder="Enter a new password"></div>
+          <div class="hint">The employee will use this password on their next sign-in.</div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" onclick="closeModal('pw-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+`;
+
+async function loadEmployees() {
+  [allUsers, allRoles, allDepts] = await Promise.all([GenZeBridge.getUsers(), GenZeBridge.getRoles(), GenZeBridge.getDepartments()]);
+  populateSelects();
+  renderTable();
+}
+
+function populateSelects() {
+  document.getElementById("e-role").innerHTML = allRoles.map(r => `<option value="${r.id}">${r.name}</option>`).join("");
+  document.getElementById("e-dept").innerHTML = allDepts.map(d => `<option value="${d.id}">${d.name}</option>`).join("");
+}
+
+function renderTable() {
+  document.getElementById("emp-count").textContent = allUsers.length + " team members";
+  const canEdit = GenZeBridge.hasPermission("employees.edit");
+  const canDelete = GenZeBridge.hasPermission("employees.delete");
+
+  document.getElementById("emp-tbody").innerHTML = allUsers.map(u => `
+    <tr>
+      <td class="td-flex">
+        <div class="row-avatar" style="background:${u.avatarColor}22;color:${u.avatarColor}">${initials(u.fullName)}</div>
+        <div><div class="cell-main">${u.fullName} ${u.isSuperAdmin ? `<span class="badge gold" style="margin-left:6px">Super Admin</span>` : ""}</div><div class="cell-sub">${u.email}</div></div>
+      </td>
+      <td><span class="badge primary">${u.roleName}</span></td>
+      <td>${u.departmentName}</td>
+      <td>${u.status === "Active" ? `<span class="badge success">Active</span>` : `<span class="badge muted">Inactive</span>`}</td>
+      <td class="cell-sub">${u.lastLogin ? timeAgo(u.lastLogin) : "Never"}</td>
+      <td>
+        <div style="display:flex;gap:6px">
+          ${canEdit ? `<div class="action-icon" title="Edit" onclick="openEditModal('${u.id}')">${Icons.edit}</div>` : ""}
+          ${canEdit ? `<div class="action-icon" title="Change Password" onclick="openPwModal('${u.id}')">${Icons.lock}</div>` : ""}
+          ${canDelete && !u.isSuperAdmin ? `<div class="action-icon danger" title="Delete" onclick="handleDeleteUser('${u.id}','${u.fullName.replace(/'/g, "")}')">${Icons.trash}</div>` : ""}
+        </div>
+      </td>
+    </tr>`).join("") || `<tr><td colspan="6"><div class="empty-state">${Icons.inbox}<div class="t">No team members yet</div></div></td></tr>`;
+}
+
+function openAddModal() {
+  editingUserId = null;
+  document.getElementById("emp-modal-title").textContent = "Add Employee";
+  document.getElementById("emp-form").reset();
+  document.getElementById("pw-row").style.display = "block";
+  document.getElementById("e-password").required = true;
+  openModal("emp-modal");
+}
+
+function openEditModal(id) {
+  const u = allUsers.find(x => x.id === id);
+  if (!u) return;
+  editingUserId = id;
+  document.getElementById("emp-modal-title").textContent = "Edit Employee";
+  document.getElementById("e-name").value = u.fullName;
+  document.getElementById("e-title").value = u.jobTitle || "";
+  document.getElementById("e-email").value = u.email;
+  document.getElementById("e-phone").value = u.phone || "";
+  document.getElementById("e-role").value = u.roleId;
+  document.getElementById("e-dept").value = u.departmentId;
+  document.getElementById("e-status").value = u.status;
+  document.getElementById("pw-row").style.display = "none";
+  document.getElementById("e-password").required = false;
+  openModal("emp-modal");
+}
+
+function openPwModal(id) {
+  pwTargetId = id;
+  document.getElementById("pw-form").reset();
+  openModal("pw-modal");
+}
+
+async function handleDeleteUser(id, name) {
+  confirmAction(`This will permanently remove <b>${name}</b>'s account and revoke their access.`, async () => {
+    const res = await GenZeBridge.deleteUser(id);
+    if (res.ok) { toast("Employee removed successfully."); loadEmployees(); }
+    else toast(res.message, "error");
+  });
+}
+
+document.getElementById("emp-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const data = {
+    fullName: document.getElementById("e-name").value.trim(),
+    jobTitle: document.getElementById("e-title").value.trim(),
+    email: document.getElementById("e-email").value.trim(),
+    phone: document.getElementById("e-phone").value.trim(),
+    roleId: document.getElementById("e-role").value,
+    departmentId: document.getElementById("e-dept").value,
+    status: document.getElementById("e-status").value,
+  };
+  if (editingUserId) {
+    const res = await GenZeBridge.updateUser(editingUserId, data);
+    if (res.ok) { toast("Employee updated successfully."); closeModal("emp-modal"); loadEmployees(); }
+    else toast(res.message, "error");
+  } else {
+    data.password = document.getElementById("e-password").value;
+    const res = await GenZeBridge.createUser(data);
+    if (res.ok) { toast("Employee account created successfully."); closeModal("emp-modal"); loadEmployees(); }
+    else toast(res.message, "error");
+  }
+});
+
+document.getElementById("pw-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await GenZeBridge.changePassword(pwTargetId, document.getElementById("pw-new").value);
+  if (res.ok) { toast("Password updated successfully."); closeModal("pw-modal"); }
+  else toast(res.message, "error");
+});
+
+loadEmployees();
+</script>
+</body>
+</html>

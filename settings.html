@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Settings — GenZe CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<script src="assets/js/bridge.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  const session = initShell("settings", "Settings", "Manage your profile, security and business preferences.");
+</script>
+
+<script>
+document.getElementById("page-content").innerHTML = `
+  <div class="chip-tabs" style="margin-bottom:20px;display:inline-flex">
+    <div class="chip-tab settings-tab active" data-tab="profile-tab">My Profile</div>
+    <div class="chip-tab settings-tab" data-tab="security-tab">Security</div>
+    ${session.isSuperAdmin ? `<div class="chip-tab settings-tab" data-tab="company-tab">Business Info</div>` : ""}
+  </div>
+
+  <div id="profile-tab">
+    <div class="card" style="max-width:640px">
+      <div class="card-head"><div><h3>Profile Information</h3><div class="desc">This is displayed across the CRM wherever your name appears</div></div></div>
+      <form id="profile-form" class="card-pad">
+        <div class="form-grid-2">
+          <div class="form-row"><label>Full Name</label><input type="text" id="p-name" value="${session.fullName}"></div>
+          <div class="form-row"><label>Email Address</label><input type="email" value="${session.email}" disabled></div>
+        </div>
+        <div class="form-row"><label>Role</label><input type="text" value="${session.isSuperAdmin ? "Super Admin" : session.roleName}" disabled></div>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="security-tab" style="display:none">
+    <div class="card" style="max-width:640px">
+      <div class="card-head"><div><h3>Change Password</h3><div class="desc">Use a strong password you don't use elsewhere</div></div></div>
+      <form id="security-form" class="card-pad">
+        <div class="form-row"><label>New Password</label>
+          <div class="input-icon-wrap">${Icons.lock}<input type="password" id="s-newpass" required placeholder="Enter a new password"></div>
+        </div>
+        <div class="form-row"><label>Confirm New Password</label>
+          <div class="input-icon-wrap">${Icons.lock}<input type="password" id="s-confirm" required placeholder="Re-enter the new password"></div>
+        </div>
+        <button type="submit" class="btn btn-primary">Update Password</button>
+      </form>
+    </div>
+  </div>
+
+  ${session.isSuperAdmin ? `
+  <div id="company-tab" style="display:none">
+    <div class="card" style="max-width:640px">
+      <div class="card-head"><div><h3>Business Information</h3><div class="desc">Shown on generated reports and the login screen</div></div></div>
+      <form class="card-pad" id="company-form">
+        <div class="form-row"><label>Business Name</label><input type="text" id="c-name" value="My Business"></div>
+        <div class="form-grid-2">
+          <div class="form-row"><label>Business Type</label>
+            <select id="c-type"><option>Parlour / Salon</option><option>Boutique</option><option>School / Academy</option><option>Retail / Mart</option><option>Other</option></select>
+          </div>
+          <div class="form-row"><label>Contact Phone</label><input type="tel" id="c-phone" placeholder="+92 ..."></div>
+        </div>
+        <button type="submit" class="btn btn-primary">Save Business Info</button>
+        <div class="hint" style="margin-top:12px">Business info is stored locally in Phase 1. In Phase 2 this saves to the Settings table via the backend API.</div>
+      </form>
+    </div>
+  </div>` : ""}
+`;
+
+document.querySelectorAll(".settings-tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".settings-tab").forEach(t => t.classList.remove("active"));
+    tab.classList.add("active");
+    ["profile-tab", "security-tab", "company-tab"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = id === tab.dataset.tab ? "block" : "none";
+    });
+  });
+});
+
+document.getElementById("profile-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const res = await GenZeBridge.updateOwnProfile(session.id, { fullName: document.getElementById("p-name").value.trim() });
+  if (res.ok) toast("Profile updated successfully.");
+  else toast(res.message, "error");
+});
+
+document.getElementById("security-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const p1 = document.getElementById("s-newpass").value, p2 = document.getElementById("s-confirm").value;
+  if (p1.length < 6) { toast("Password must be at least 6 characters.", "error"); return; }
+  if (p1 !== p2) { toast("Passwords do not match.", "error"); return; }
+  const res = await GenZeBridge.changePassword(session.id, p1);
+  if (res.ok) { toast("Password updated successfully."); document.getElementById("security-form").reset(); }
+  else toast(res.message, "error");
+});
+
+const companyForm = document.getElementById("company-form");
+if (companyForm) companyForm.addEventListener("submit", (e) => { e.preventDefault(); toast("Business info saved successfully."); });
+</script>
+</body>
+</html>

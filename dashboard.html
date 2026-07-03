@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — GenZe CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<script src="assets/js/bridge.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  const session = initShell("dashboard", "Dashboard", "Here's what's happening across your business today.");
+</script>
+
+<script>
+(async function(){
+  const content = document.getElementById("page-content");
+  content.innerHTML = `<div class="empty-state"><div class="t">Loading dashboard…</div></div>`;
+
+  const stats = await GenZeBridge.getDashboardStats();
+
+  const kpis = [
+    { label: "Total Customers", value: stats.totalCustomers, icon: Icons.customers, tint: "primary", delta: "+" + stats.leads + " new leads", up: true },
+    { label: "Active Customers", value: stats.activeCustomers, icon: Icons.check, tint: "success", delta: "Healthy retention", up: true },
+    { label: "Total Revenue", value: formatCurrency(stats.totalRevenue), icon: Icons.money, tint: "gold", delta: "Across all customers", up: true },
+    { label: "Team Members", value: stats.totalEmployees, icon: Icons.employees, tint: "info", delta: "Active accounts", up: true },
+  ];
+
+  const tint = { primary: ["var(--primary-soft)", "var(--primary)"], success: ["var(--success-soft)", "var(--success)"], gold: ["var(--gold-soft)", "#8A6A22"], info: ["var(--info-soft)", "var(--info)"] };
+
+  content.innerHTML = `
+    <div class="kpi-grid">
+      ${kpis.map(k => `
+        <div class="kpi-card">
+          <div class="icon" style="background:${tint[k.tint][0]};color:${tint[k.tint][1]}">${k.icon}</div>
+          <div class="val font-display">${k.value}</div>
+          <div class="lbl">${k.label}</div>
+          <div class="delta up">${Icons.trend}${k.delta}</div>
+        </div>`).join("")}
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div><h3>Recent Customers</h3><div class="desc">Newest additions to your customer list</div></div>
+          <a href="customers.html" class="btn btn-outline btn-sm">View All</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Customer</th><th>Service</th><th>Status</th><th>Total Spend</th><th>Added</th></tr></thead>
+            <tbody id="recent-customers-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>Customer Status Mix</h3><div class="desc">Overview of your pipeline</div></div>
+        </div>
+        <div class="card-pad" id="status-mix"></div>
+        <div class="card-head" style="border-top:1px solid var(--border-soft)">
+          <div><h3>Recent Activity</h3><div class="desc">Latest actions in the system</div></div>
+          <a href="audit-logs.html" class="btn btn-outline btn-sm">View Log</a>
+        </div>
+        <div id="recent-activity" style="padding:6px 22px 20px"></div>
+      </div>
+    </div>
+  `;
+
+  const statusColors = { Lead: "warning", Active: "success", VIP: "gold", Inactive: "muted" };
+  document.getElementById("recent-customers-body").innerHTML = stats.recentCustomers.map(c => `
+    <tr>
+      <td class="td-flex"><div class="row-avatar">${initials(c.fullName)}</div><div><div class="cell-main">${c.fullName}</div><div class="cell-sub">${c.email}</div></div></td>
+      <td>${c.service}</td>
+      <td><span class="badge ${statusColors[c.status] || "muted"}">${c.status}</span></td>
+      <td class="cell-main">${formatCurrency(c.totalSpend)}</td>
+      <td class="cell-sub">${timeAgo(c.createdAt)}</td>
+    </tr>`).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px">No customers yet.</td></tr>`;
+
+  const maxCount = Math.max(1, ...stats.statusBreakdown.map(s => s.count));
+  document.getElementById("status-mix").innerHTML = stats.statusBreakdown.map(s => `
+    <div style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px">
+        <span style="color:var(--ink-soft);font-weight:600">${s.status}</span><span class="mono" style="color:var(--muted)">${s.count}</span>
+      </div>
+      <div class="progress-bar"><div class="fill" style="width:${(s.count / maxCount) * 100}%;background:${
+        s.status === "Active" ? "var(--success)" : s.status === "Lead" ? "var(--warning)" : s.status === "VIP" ? "var(--gold)" : "var(--muted)"
+      }"></div></div>
+    </div>`).join("");
+
+  document.getElementById("recent-activity").innerHTML = stats.recentLogs.map(l => `
+    <div style="display:flex;gap:11px;padding:10px 0;border-bottom:1px solid var(--border-soft)">
+      <div class="row-avatar" style="background:var(--primary-soft);color:var(--primary);width:28px;height:28px;font-size:10.5px">${initials(l.userName)}</div>
+      <div>
+        <div style="font-size:12.6px;color:var(--ink-soft)"><b style="color:var(--ink)">${l.userName}</b> ${l.details}</div>
+        <div class="cell-sub">${timeAgo(l.timestamp)} · ${l.module}</div>
+      </div>
+    </div>`).join("") || `<div style="color:var(--muted);font-size:13px;padding:10px 0">No activity yet.</div>`;
+})();
+</script>
+</body>
+</html>

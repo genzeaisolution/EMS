@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Customers — GenZe CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<script src="assets/js/bridge.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  const session = initShell("customers", "Customers", "Manage every lead and customer in one place.");
+</script>
+
+<script>
+let allCustomers = [];
+let currentFilter = { search: "", status: "all" };
+let editingId = null;
+
+async function loadCustomers() {
+  const tbody = document.getElementById("cust-tbody");
+  tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:30px;color:var(--muted)">Loading customers…</td></tr>`;
+  allCustomers = await GenZeBridge.getCustomers(currentFilter);
+  renderTable();
+}
+
+function renderTable() {
+  const tbody = document.getElementById("cust-tbody");
+  const canEdit = GenZeBridge.hasPermission("customers.edit");
+  const canDelete = GenZeBridge.hasPermission("customers.delete");
+  const statusColors = { Lead: "warning", Active: "success", VIP: "gold", Inactive: "muted" };
+
+  document.getElementById("cust-count").textContent = allCustomers.length + " customers";
+
+  if (!allCustomers.length) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">${Icons.inbox}<div class="t">No customers found</div>Try adjusting your search or filters.</div></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = allCustomers.map(c => `
+    <tr>
+      <td class="td-flex">
+        <div class="row-avatar">${initials(c.fullName)}</div>
+        <div><div class="cell-main">${c.fullName}</div><div class="cell-sub">${c.email}</div></div>
+      </td>
+      <td>${c.phone}</td>
+      <td>${c.service || "—"}</td>
+      <td><span class="badge ${statusColors[c.status] || "muted"}">${c.status}</span></td>
+      <td class="cell-main">${formatCurrency(c.totalSpend)}</td>
+      <td>
+        <div style="display:flex;gap:6px">
+          <div class="action-icon" title="View" onclick="viewCustomer('${c.id}')">${Icons.eye}</div>
+          ${canEdit ? `<div class="action-icon" title="Edit" onclick="openEditModal('${c.id}')">${Icons.edit}</div>` : ""}
+          ${canDelete ? `<div class="action-icon danger" title="Delete" onclick="handleDelete('${c.id}','${c.fullName.replace(/'/g, "")}')">${Icons.trash}</div>` : ""}
+        </div>
+      </td>
+    </tr>`).join("");
+}
+
+function viewCustomer(id) {
+  const c = allCustomers.find(x => x.id === id);
+  if (!c) return;
+  document.getElementById("view-modal-body").innerHTML = `
+    <div style="display:flex;gap:14px;align-items:center;margin-bottom:20px">
+      <div class="row-avatar" style="width:52px;height:52px;font-size:17px;border-radius:14px">${initials(c.fullName)}</div>
+      <div><div style="font-size:17px;font-weight:600;font-family:'Fraunces',serif">${c.fullName}</div><div class="cell-sub">${c.email}</div></div>
+    </div>
+    <div class="form-grid-2">
+      <div><div class="cell-sub">Phone</div><div class="cell-main">${c.phone}</div></div>
+      <div><div class="cell-sub">Status</div><div class="cell-main">${c.status}</div></div>
+      <div><div class="cell-sub">Service</div><div class="cell-main">${c.service || "—"}</div></div>
+      <div><div class="cell-sub">Total Spend</div><div class="cell-main">${formatCurrency(c.totalSpend)}</div></div>
+      <div><div class="cell-sub">Last Visit</div><div class="cell-main">${formatDate(c.lastVisit)}</div></div>
+      <div><div class="cell-sub">Added On</div><div class="cell-main">${formatDate(c.createdAt)}</div></div>
+    </div>
+    ${c.notes ? `<div class="divider"></div><div class="cell-sub" style="margin-bottom:5px">Notes</div><div style="font-size:13.3px;color:var(--ink-soft);line-height:1.6">${c.notes}</div>` : ""}
+  `;
+  openModal("view-modal");
+}
+
+function openAddModal() {
+  editingId = null;
+  document.getElementById("cust-modal-title").textContent = "Add Customer";
+  document.getElementById("cust-form").reset();
+  document.getElementById("f-status").value = "Lead";
+  openModal("cust-modal");
+}
+
+function openEditModal(id) {
+  const c = allCustomers.find(x => x.id === id);
+  if (!c) return;
+  editingId = id;
+  document.getElementById("cust-modal-title").textContent = "Edit Customer";
+  document.getElementById("f-name").value = c.fullName;
+  document.getElementById("f-email").value = c.email;
+  document.getElementById("f-phone").value = c.phone;
+  document.getElementById("f-status").value = c.status;
+  document.getElementById("f-service").value = c.service || "";
+  document.getElementById("f-spend").value = c.totalSpend || 0;
+  document.getElementById("f-notes").value = c.notes || "";
+  openModal("cust-modal");
+}
+
+async function handleDelete(id, name) {
+  confirmAction(`This will permanently delete <b>${name}</b> from your customer list.`, async () => {
+    const res = await GenZeBridge.deleteCustomer(id);
+    if (res.ok) { toast("Customer deleted successfully."); loadCustomers(); }
+    else toast(res.message || "Something went wrong.", "error");
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  loadCustomers();
+
+  document.getElementById("search-input").addEventListener("input", (e) => {
+    currentFilter.search = e.target.value;
+    loadCustomers();
+  });
+  document.querySelectorAll(".status-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll(".status-chip").forEach(c => c.classList.remove("active"));
+      chip.classList.add("active");
+      currentFilter.status = chip.dataset.status;
+      loadCustomers();
+    });
+  });
+
+  document.getElementById("cust-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const data = {
+      fullName: document.getElementById("f-name").value.trim(),
+      email: document.getElementById("f-email").value.trim(),
+      phone: document.getElementById("f-phone").value.trim(),
+      status: document.getElementById("f-status").value,
+      service: document.getElementById("f-service").value.trim(),
+      totalSpend: document.getElementById("f-spend").value,
+      notes: document.getElementById("f-notes").value.trim(),
+    };
+    if (editingId) {
+      const res = await GenZeBridge.updateCustomer(editingId, data);
+      if (res.ok) { toast("Customer updated successfully."); closeModal("cust-modal"); loadCustomers(); }
+      else toast(res.message, "error");
+    } else {
+      await GenZeBridge.createCustomer(data);
+      toast("Customer added successfully.");
+      closeModal("cust-modal");
+      loadCustomers();
+    }
+  });
+});
+</script>
+
+<template id="page-template"></template>
+<script>
+document.getElementById("page-content") // ensures shell already injected before below runs (script order safe since initShell ran synchronously above)
+</script>
+
+<div style="display:none" id="page-content-source">
+</div>
+
+<script>
+// Inject the actual page markup into #page-content once shell exists
+document.getElementById("page-content").innerHTML = `
+  <div class="card">
+    <div class="card-head" style="flex-wrap:wrap;gap:14px">
+      <div>
+        <h3>All Customers</h3>
+        <div class="desc" id="cust-count">Loading…</div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div class="search-box" style="min-width:230px">
+          ${Icons.search}<input type="text" id="search-input" placeholder="Search name, phone, email...">
+        </div>
+        ${GenZeBridge.hasPermission("customers.create") ? `<button class="btn btn-primary" onclick="openAddModal()">${Icons.plus} Add Customer</button>` : ""}
+      </div>
+    </div>
+    <div style="padding:16px 22px 0">
+      <div class="chip-tabs" style="display:inline-flex">
+        <div class="chip-tab status-chip active" data-status="all">All</div>
+        <div class="chip-tab status-chip" data-status="Lead">Leads</div>
+        <div class="chip-tab status-chip" data-status="Active">Active</div>
+        <div class="chip-tab status-chip" data-status="VIP">VIP</div>
+        <div class="chip-tab status-chip" data-status="Inactive">Inactive</div>
+      </div>
+    </div>
+    <div class="table-wrap" style="margin-top:8px">
+      <table>
+        <thead><tr><th>Customer</th><th>Phone</th><th>Service</th><th>Status</th><th>Total Spend</th><th>Actions</th></tr></thead>
+        <tbody id="cust-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Add / Edit Modal -->
+  <div class="modal-overlay" id="cust-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="cust-modal-title">Add Customer</h3>
+        <div class="modal-close" onclick="closeModal('cust-modal')">${Icons.x}</div>
+      </div>
+      <form id="cust-form">
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <div class="form-row"><label>Full Name <span class="required-star">*</span></label><input type="text" id="f-name" required></div>
+            <div class="form-row"><label>Phone <span class="required-star">*</span></label><input type="tel" id="f-phone" required></div>
+            <div class="form-row"><label>Email <span class="required-star">*</span></label><input type="email" id="f-email" required></div>
+            <div class="form-row"><label>Status</label>
+              <select id="f-status"><option>Lead</option><option>Active</option><option>VIP</option><option>Inactive</option></select>
+            </div>
+            <div class="form-row"><label>Service / Interest</label><input type="text" id="f-service" placeholder="e.g. Bridal Package"></div>
+            <div class="form-row"><label>Total Spend (PKR)</label><input type="number" id="f-spend" min="0" value="0"></div>
+          </div>
+          <div class="form-row"><label>Notes</label><textarea id="f-notes" placeholder="Any extra details about this customer..."></textarea></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" onclick="closeModal('cust-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Customer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- View Modal -->
+  <div class="modal-overlay" id="view-modal">
+    <div class="modal">
+      <div class="modal-head"><h3>Customer Details</h3><div class="modal-close" onclick="closeModal('view-modal')">${Icons.x}</div></div>
+      <div class="modal-body" id="view-modal-body"></div>
+    </div>
+  </div>
+`;
+</script>
+</body>
+</html>

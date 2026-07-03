@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Roles & Permissions — GenZe CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<script src="assets/js/bridge.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+  const session = initShell("roles", "Roles & Permissions", "Define what each role in your business can see and do.");
+</script>
+
+<script>
+let allRoles = [], allDepts = [];
+let selectedPerms = new Set();
+let editingRoleId = null;
+
+document.getElementById("page-content").innerHTML = `
+  <div class="chip-tabs" style="margin-bottom:20px;display:inline-flex">
+    <div class="chip-tab section-tab active" data-section="roles-section">Roles</div>
+    <div class="chip-tab section-tab" data-section="depts-section">Departments</div>
+  </div>
+
+  <div id="roles-section">
+    <div class="card" style="margin-bottom:0">
+      <div class="card-head">
+        <div><h3>All Roles</h3><div class="desc">Roles control which pages and actions a team member can access</div></div>
+        ${GenZeBridge.hasPermission("roles.manage") ? `<button class="btn btn-primary" onclick="openRoleModal()">${Icons.plus} New Role</button>` : ""}
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Role</th><th>Description</th><th>Members</th><th>Permissions</th><th>Actions</th></tr></thead>
+          <tbody id="roles-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="depts-section" style="display:none">
+    <div class="card">
+      <div class="card-head">
+        <div><h3>Departments</h3><div class="desc">Organize your team by department or branch function</div></div>
+        ${GenZeBridge.hasPermission("roles.manage") ? `<button class="btn btn-primary" onclick="openDeptModal()">${Icons.plus} New Department</button>` : ""}
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Department</th><th>Description</th><th>Members</th><th>Actions</th></tr></thead>
+          <tbody id="depts-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Role modal with permission matrix -->
+  <div class="modal-overlay" id="role-modal">
+    <div class="modal modal-lg">
+      <div class="modal-head"><h3 id="role-modal-title">New Role</h3><div class="modal-close" onclick="closeModal('role-modal')">${Icons.x}</div></div>
+      <form id="role-form">
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <div class="form-row"><label>Role Name <span class="required-star">*</span></label><input type="text" id="r-name" required></div>
+            <div class="form-row"><label>Description</label><input type="text" id="r-desc" placeholder="What is this role for?"></div>
+          </div>
+          <div class="divider"></div>
+          <label style="display:block;font-size:12.3px;font-weight:600;color:var(--ink-soft);margin-bottom:12px">Module Permissions</label>
+          <div id="perm-matrix"></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" onclick="closeModal('role-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Role</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Department modal -->
+  <div class="modal-overlay" id="dept-modal">
+    <div class="modal" style="max-width:440px">
+      <div class="modal-head"><h3>New Department</h3><div class="modal-close" onclick="closeModal('dept-modal')">${Icons.x}</div></div>
+      <form id="dept-form">
+        <div class="modal-body">
+          <div class="form-row"><label>Department Name <span class="required-star">*</span></label><input type="text" id="d-name" required></div>
+          <div class="form-row"><label>Description</label><textarea id="d-desc" placeholder="What does this department handle?"></textarea></div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" onclick="closeModal('dept-modal')">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Department</button>
+        </div>
+      </form>
+    </div>
+  </div>
+`;
+
+document.querySelectorAll(".section-tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".section-tab").forEach(t => t.classList.remove("active"));
+    tab.classList.add("active");
+    document.getElementById("roles-section").style.display = tab.dataset.section === "roles-section" ? "block" : "none";
+    document.getElementById("depts-section").style.display = tab.dataset.section === "depts-section" ? "block" : "none";
+  });
+});
+
+async function loadRoles() {
+  allRoles = await GenZeBridge.getRoles();
+  const canManage = GenZeBridge.hasPermission("roles.manage");
+  document.getElementById("roles-tbody").innerHTML = allRoles.map(r => `
+    <tr>
+      <td class="td-flex">
+        <div class="row-avatar">${Icons.shield}</div>
+        <div><div class="cell-main">${r.name}</div>${r.isSystem ? `<div class="cell-sub">System Role</div>` : ""}</div>
+      </td>
+      <td class="cell-sub" style="max-width:260px">${r.description || "—"}</td>
+      <td><span class="badge primary">${r.userCount} members</span></td>
+      <td><span class="badge muted">${r.permissions.length} permissions</span></td>
+      <td>
+        <div style="display:flex;gap:6px">
+          ${canManage ? `<div class="action-icon" title="Edit" onclick="openRoleModal('${r.id}')">${Icons.edit}</div>` : ""}
+          ${canManage && !r.isSystem ? `<div class="action-icon danger" title="Delete" onclick="handleDeleteRole('${r.id}','${r.name}')">${Icons.trash}</div>` : ""}
+        </div>
+      </td>
+    </tr>`).join("");
+}
+
+async function loadDepts() {
+  allDepts = await GenZeBridge.getDepartments();
+  const canManage = GenZeBridge.hasPermission("roles.manage");
+  document.getElementById("depts-tbody").innerHTML = allDepts.map(d => `
+    <tr>
+      <td class="cell-main">${d.name}</td>
+      <td class="cell-sub" style="max-width:320px">${d.description || "—"}</td>
+      <td><span class="badge primary">${d.userCount} members</span></td>
+      <td>${canManage ? `<div class="action-icon danger" title="Delete" onclick="handleDeleteDept('${d.id}','${d.name}')">${Icons.trash}</div>` : ""}</td>
+    </tr>`).join("");
+}
+
+function renderPermMatrix() {
+  const groups = {};
+  GenZeBridge.ALL_PERMISSIONS.forEach(p => { (groups[p.group] = groups[p.group] || []).push(p); });
+  document.getElementById("perm-matrix").innerHTML = Object.entries(groups).map(([group, perms]) => `
+    <div style="margin-bottom:16px">
+      <div style="font-size:12.3px;font-weight:700;color:var(--primary);margin-bottom:8px">${group}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
+        ${perms.map(p => `
+          <div class="perm-pill ${selectedPerms.has(p.key) ? "checked" : ""}" data-key="${p.key}" onclick="togglePerm('${p.key}', this)">
+            ${Icons.check}<span style="margin-left:6px;font-size:12.3px;font-weight:500">${p.label}</span>
+          </div>`).join("")}
+      </div>
+    </div>`).join("");
+}
+
+function togglePerm(key, el) {
+  if (selectedPerms.has(key)) { selectedPerms.delete(key); el.classList.remove("checked"); }
+  else { selectedPerms.add(key); el.classList.add("checked"); }
+}
+
+function openRoleModal(id) {
+  editingRoleId = id || null;
+  const role = id ? allRoles.find(r => r.id === id) : null;
+  document.getElementById("role-modal-title").textContent = role ? "Edit Role" : "New Role";
+  document.getElementById("r-name").value = role ? role.name : "";
+  document.getElementById("r-desc").value = role ? role.description : "";
+  document.getElementById("r-name").disabled = !!(role && role.isSystem);
+  selectedPerms = new Set(role ? role.permissions : []);
+  renderPermMatrix();
+  openModal("role-modal");
+}
+
+function openDeptModal() {
+  document.getElementById("dept-form").reset();
+  openModal("dept-modal");
+}
+
+async function handleDeleteRole(id, name) {
+  confirmAction(`This will permanently delete the <b>${name}</b> role.`, async () => {
+    const res = await GenZeBridge.deleteRole(id);
+    if (res.ok) { toast("Role deleted successfully."); loadRoles(); }
+    else toast(res.message, "error");
+  });
+}
+
+async function handleDeleteDept(id, name) {
+  confirmAction(`This will permanently delete the <b>${name}</b> department.`, async () => {
+    const res = await GenZeBridge.deleteDepartment(id);
+    if (res.ok) { toast("Department deleted successfully."); loadDepts(); }
+    else toast(res.message, "error");
+  });
+}
+
+document.getElementById("role-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const data = { name: document.getElementById("r-name").value.trim(), description: document.getElementById("r-desc").value.trim(), permissions: [...selectedPerms] };
+  if (editingRoleId) {
+    const res = await GenZeBridge.updateRole(editingRoleId, data);
+    if (res.ok) { toast("Role updated successfully."); closeModal("role-modal"); loadRoles(); }
+    else toast(res.message, "error");
+  } else {
+    await GenZeBridge.createRole(data);
+    toast("Role created successfully.");
+    closeModal("role-modal");
+    loadRoles();
+  }
+});
+
+document.getElementById("dept-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await GenZeBridge.createDepartment({ name: document.getElementById("d-name").value.trim(), description: document.getElementById("d-desc").value.trim() });
+  toast("Department created successfully.");
+  closeModal("dept-modal");
+  loadDepts();
+});
+
+loadRoles();
+loadDepts();
+</script>
+</body>
+</html>
